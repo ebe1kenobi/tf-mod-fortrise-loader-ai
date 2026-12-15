@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Reflection;
 using FortRise;
 using HarmonyLib;
 using Microsoft.Xna.Framework;
@@ -32,6 +33,10 @@ namespace TFModFortRiseLoaderAI
           postfix: new HarmonyMethod(Keys_postfix)
       );
       harmony.Patch(
+          AccessTools.DeclaredMethod(typeof(RollcallElement), nameof(RollcallElement.Render)),
+          postfix: new HarmonyMethod(AiName_postfix)
+      );
+      harmony.Patch(
           AccessTools.DeclaredMethod(typeof(RollcallElement), "NotJoinedUpdate"),
           prefix: new HarmonyMethod(NotJoinedUpdate_patch)
       );
@@ -43,6 +48,69 @@ namespace TFModFortRiseLoaderAI
           AccessTools.DeclaredMethod(typeof(RollcallElement), "StartVersus"),
           prefix: new HarmonyMethod(StartVersus_patch)
       );
+      try
+      {
+        harmony.Patch(
+            AccessTools.DeclaredMethod(typeof(MainMenu), "CreateRollcall"),
+            prefix: new HarmonyMethod(CreateRollcall_prefix)
+        );
+      }
+      catch (Exception e)
+      {
+        Logger.Error($"[Rollcall] remise a zero des cases cachees non posee : {e.Message}");
+      }
+    }
+
+    /// <summary>
+    /// Libere les cases que l'ecran de selection ne montre pas.
+    ///
+    /// Apres une partie a huit (Wider de WiderSet), les IA des cases 5 a 8 restaient
+    /// inscrites (TFGame.Players a vrai). De retour en Standard, ces cases n'ont plus
+    /// de portrait, mais le jeu les compte toujours : l'ecran se croyait plein et
+    /// refusait les quatre premiers joueurs. Il fallait repasser en Wider pour les
+    /// retirer a la main.
+    ///
+    /// A chaque ouverture de l'ecran, donc, toute case au-dela de celles affichees est
+    /// desinscrite, et une IA qui la tenait rend la place a l'humain (son entree
+    /// d'origine). Les cases visibles gardent leur choix.
+    /// </summary>
+    public static void CreateRollcall_prefix()
+    {
+      try
+      {
+        if (TFGame.Players == null)
+        {
+          return;
+        }
+
+        int shown = IsWide ? 8 : 4;
+        for (int i = shown; i < TFGame.Players.Length && i < 8; i++)
+        {
+          TFGame.Players[i] = false;
+
+          if (TFModFortRiseLoaderAIModule.currentPlayerType.TryGetValue(i, out string type)
+              && !"HUMAN".Equals(type) && !"NONE".Equals(type))
+          {
+            bool human = TFModFortRiseLoaderAIModule.savedHumanPlayerInput.TryGetValue(i, out PlayerInput input);
+            TFModFortRiseLoaderAIModule.currentPlayerType[i] = human ? "HUMAN" : "NONE";
+            if (human && TFGame.PlayerInputs != null && i < TFGame.PlayerInputs.Length)
+            {
+              TFGame.PlayerInputs[i] = input;
+            }
+
+            if (humanPlayerName.TryGetValue(i, out string name) && !string.IsNullOrEmpty(name))
+            {
+              TFModFortRiseLoaderAIModule.Instance?.ProfilesModApi?.SetPlayerName(i, name);
+            }
+
+            Logger.Info($"[Rollcall] case {i + 1} cachee : IA {type} retiree");
+          }
+        }
+      }
+      catch (Exception e)
+      {
+        Logger.Error($"[Rollcall] cases cachees non liberees : {e.Message}");
+      }
     }
 
     public static void ctor_patch(RollcallElement __instance, int playerIndex)
@@ -67,14 +135,14 @@ namespace TFModFortRiseLoaderAI
       }
       if (!TFModFortRiseLoaderAIModule.GetPlayerTypePlaying(playerIndex).Equals("HUMAN"))
       {
-        TFModFortRiseLoaderAIModule.Instance.ProfilesModApi.SetPlayerName(playerIndex, TFModFortRiseLoaderAIModule.GetAIPlayerName(playerIndex));
+        TFModFortRiseLoaderAIModule.Instance.ProfilesModApi?.SetPlayerName(playerIndex, TFModFortRiseLoaderAIModule.GetAIPlayerName(playerIndex));
       }
       //if (TFModFortRiseLoaderAIModule.Instance.ProfilesModApi.GetPlayerName == null) {
       //  throw new Exception("ProfilesModApi.GetPlayerName is null");
       //}
       if (TFModFortRiseLoaderAIModule.GetPlayerTypePlaying(playerIndex).Equals("HUMAN"))
       {
-        humanPlayerName[playerIndex] = TFModFortRiseLoaderAIModule.Instance.ProfilesModApi.GetPlayerName(playerIndex);
+        humanPlayerName[playerIndex] = TFModFortRiseLoaderAIModule.Instance.ProfilesModApi?.GetPlayerName(playerIndex);
       }
 
 
@@ -256,6 +324,116 @@ namespace TFModFortRiseLoaderAI
       }
     }
 
+    /// <summary>Hauteur du nom de l'IA, entre les deux triangles : la ou Archer pose le sien.</summary>
+    private const float AiNameY = -52f;
+
+    /// <summary>
+    /// Place du nom en mode huit joueurs (Wider de WiderSet) : en haut du portrait, a
+    /// droite de l'icone de manette et sous le libelle "P2".
+    ///
+    /// La hauteur des quatre joueurs ne convient pas ici : les portraits sont deux fois
+    /// plus petits et sur deux rangees, le nom tombait sur le titre FIGHT! pour la
+    /// rangee du haut et entre les deux rangees pour celle du bas.
+    /// </summary>
+    private const float WideAiNameX = 14f;
+    private const float WideAiNameY = -26f;
+
+    private static bool wideLooked;
+    private static PropertyInfo wideProperty;
+
+    /// <summary>
+    /// Le mode Wider de WiderSet, lu par reflexion : pas de dependance au mod.
+    ///
+    /// Pas TFGame.Players.Length : WiderSet agrandit les tableaux a huit des qu'il est
+    /// installe, ecran Standard compris.
+    /// </summary>
+    private static bool IsWide
+    {
+      get
+      {
+        if (!wideLooked)
+        {
+          wideLooked = true;
+          try
+          {
+            foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+              Type t = asm.GetType("Teuria.WiderSet.WiderSetModule", false);
+              if (t != null)
+              {
+                wideProperty = t.GetProperty("IsWide", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                break;
+              }
+            }
+          }
+          catch (Exception e)
+          {
+            Logger.Info($"[Rollcall] WiderSet illisible : {e.Message}");
+          }
+        }
+
+        try
+        {
+          return wideProperty != null && (bool)wideProperty.GetValue(null);
+        }
+        catch
+        {
+          return false;
+        }
+      }
+    }
+
+    /// <summary>
+    /// Ecrit sur le portrait le nom de l'IA qui tient l'emplacement.
+    ///
+    /// Sans le mod Archer, rien d'autre ne le dit : la case garde le nom par defaut du
+    /// jeu, et faire defiler les IA avec haut et bas ne changeait rien a l'ecran.
+    ///
+    /// **Seulement quand Archer est absent.** Archer ecrit deja "KEPLER 2" a cet
+    /// endroit ; le dessiner aussi doublerait le nom.
+    ///
+    /// Le type seul, sans le numero du joueur : le numero est deja sur le portrait, et
+    /// un nom court tient dans les portraits etroits du mode huit joueurs.
+    /// </summary>
+    public static void AiName_postfix(RollcallElement __instance)
+    {
+      DynamicData dynData = null;
+
+      try
+      {
+        if (TFModFortRiseLoaderAIModule.Instance?.ProfilesModApi != null)
+        {
+          return;
+        }
+
+        dynData = DynamicData.For(__instance);
+        int playerIndex = (int)dynData.Get("playerIndex");
+
+        if (!TFModFortRiseLoaderAIModule.currentPlayerType.TryGetValue(playerIndex, out string type)
+            || "HUMAN".Equals(type) || "NONE".Equals(type))
+        {
+          return;
+        }
+
+        if (IsWide)
+        {
+          Line(type, "", __instance.Position, WideAiNameX, WideAiNameY);
+        }
+        else
+        {
+          Line(type, "", __instance.Position, 0f, AiNameY);
+        }
+      }
+      catch (Exception e)
+      {
+        Logger.Error($"[Rollcall] nom de l'IA non affiche : {e.Message}");
+      }
+      finally
+      {
+        dynData?.Dispose();
+      }
+    }
+
     /// <summary>
     /// Une ligne, prefixee du signe qui dit a quoi elle sert.
     ///
@@ -302,18 +480,18 @@ namespace TFModFortRiseLoaderAI
         {
           if (TFModFortRiseLoaderAIModule.currentPlayerType[playerIndex].Equals("HUMAN"))
           {
-            humanPlayerName[playerIndex] = ProfilesModApi.GetPlayerName(playerIndex);
+            humanPlayerName[playerIndex] = ProfilesModApi?.GetPlayerName(playerIndex);
           }
 
           TFModFortRiseLoaderAIModule.currentPlayerType[playerIndex] = previousPlayerType;
 
           if (!previousPlayerType.Equals("HUMAN"))
           {
-            ProfilesModApi.SetPlayerName(playerIndex, TFModFortRiseLoaderAIModule.GetAIPlayerName(playerIndex));
+            ProfilesModApi?.SetPlayerName(playerIndex, TFModFortRiseLoaderAIModule.GetAIPlayerName(playerIndex));
           }
           if (previousPlayerType.Equals("HUMAN"))
           {
-            ProfilesModApi.SetPlayerName(playerIndex, humanPlayerName[playerIndex]);
+            ProfilesModApi?.SetPlayerName(playerIndex, humanPlayerName[playerIndex]);
           }
         }
 
@@ -323,18 +501,18 @@ namespace TFModFortRiseLoaderAI
         {
           if (TFModFortRiseLoaderAIModule.currentPlayerType[playerIndex].Equals("HUMAN"))
           {
-            humanPlayerName[playerIndex] = ProfilesModApi.GetPlayerName(playerIndex);
+            humanPlayerName[playerIndex] = ProfilesModApi?.GetPlayerName(playerIndex);
           }
 
           TFModFortRiseLoaderAIModule.currentPlayerType[playerIndex] = nextPlayerType;
 
           if (!nextPlayerType.Equals("HUMAN"))
           {
-            ProfilesModApi.SetPlayerName(playerIndex, TFModFortRiseLoaderAIModule.GetAIPlayerName(playerIndex));
+            ProfilesModApi?.SetPlayerName(playerIndex, TFModFortRiseLoaderAIModule.GetAIPlayerName(playerIndex));
           }
           if (nextPlayerType.Equals("HUMAN"))
           {
-            ProfilesModApi.SetPlayerName(playerIndex, humanPlayerName[playerIndex]);
+            ProfilesModApi?.SetPlayerName(playerIndex, humanPlayerName[playerIndex]);
           }
         }
       }

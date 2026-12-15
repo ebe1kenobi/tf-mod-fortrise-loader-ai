@@ -19,7 +19,25 @@ namespace TFModFortRiseLoaderAI
         typeof(MyTFGame), 
     ];
 
-    public IProfilesModApi ProfilesModApi { get; set; }
+    private IProfilesModApi profilesModApi;
+
+    /// <summary>
+    /// API de noms du mod Archer, ou null s'il n'est pas installe : Archer est une
+    /// dependance optionnelle. Sans lui les IA gardent le nom par defaut du jeu (P1, P2...).
+    ///
+    /// Resolue au premier besoin et non dans le constructeur : FortRise n'inscrit un
+    /// mod a l'interop qu'APRES son constructeur, une resolution faite la rendrait null
+    /// pour toute la session. Seul un succes est mis en cache.
+    /// </summary>
+    public IProfilesModApi ProfilesModApi
+    {
+      get
+      {
+        if (profilesModApi == null)
+          profilesModApi = Context?.Interop?.GetApi<IProfilesModApi>("Archer");
+        return profilesModApi;
+      }
+    }
     public ApiImplementation LoaderAIModApi { get; private set; }
 
 
@@ -73,10 +91,9 @@ namespace TFModFortRiseLoaderAI
         hookable.GetMethod(nameof(IHookable.Load))!.Invoke(null, [context.Harmony]);
       }
 
-      // Les noms de joueurs viennent du mod Profiles, qui a repris ce role a
-      // CustomName. L'interop de FortRise construit son proxy sur la forme des
-      // membres : il suffit que IProfilesModApi decrive ce que Profiles expose.
-      ProfilesModApi = context.Interop.GetApi<IProfilesModApi>("Archer");
+      // Les noms de joueurs viennent du mod Archer (ex-Profiles), facultatif : voir
+      // ProfilesModApi. L'interop de FortRise construit son proxy sur la forme des
+      // membres : il suffit que IProfilesModApi decrive ce que Archer expose.
       LoaderAIModApi = new ApiImplementation();
     }
 

@@ -14,12 +14,14 @@ A mod for **FortRise 5** (>= 5.3.3). The FortRise 4 version (`tf-mod-fortrise-lo
 ## Installation
 
 1. Install FortRise 5 and start the game through `FortRise.exe`.
-2. Install the mod this one depends on first: **Archer**.
-3. Copy `release/tf-mod-fortrise-loader-ai` into `<TowerFall>/FortRise/Mods/`.
+2. Copy `release/tf-mod-fortrise-loader-ai` into `<TowerFall>/FortRise/Mods/`.
 
-It used to depend on **CustomName** for the player names shown on the archer select
-screen. CustomName no longer exports the interop delegates it relied on, and per-player
-naming has moved to the **Archer** mod - which is what `meta.json` requires now.
+The **Archer** mod is optional. When it is installed, an AI slot shows the AI's name
+(`KEPLER 2`...) and a human gets their own name back when switching back to HUMAN.
+Without it, every slot keeps the game's default name (P1, P2...), and LoaderAI writes the
+AI's name (`KEPLER`, `NOVA`...) on the portrait itself, so you can see which AI you picked
+while scrolling with up and down. In 8-player mode (WiderSet Wider) it sits at the top of
+the portrait, next to the controller icon.
 
 Settings are under **Options > Mods > LoaderAI**.
 Data and log files live in `<TowerFall>/FortRise/Saves/LoaderAI/` and `<TowerFall>/FortRise/Logs/`.
@@ -30,6 +32,10 @@ Data and log files live in `<TowerFall>/FortRise/Saves/LoaderAI/` and `<TowerFal
 
 An AI is picked on the archer select screen: up and down arrows appear around the
 player name as soon as at least one agent is available.
+
+Each time the archer select screen opens, the slots it does not show are released: after
+an 8-player match (WiderSet Wider), the AIs of slots 5 to 8 no longer block slots 1 to 4
+when you come back to a 4-player mode.
 
 | Action | P1 | P2 | P3 | P4 | P5 | P6 | P7 | P8 |
 |--------|----|----|----|----|----|----|----|----|

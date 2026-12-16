@@ -1,6 +1,6 @@
 {
   "name": "LoaderAI",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "author": "ebe1.kenobi",
   "description": "Loader AI",
   "dll": "TFModFortRiseLoaderAI.dll",
@@ -10,10 +10,9 @@
       "version": "5.3.3"
     }
   ],
-  "optionalDependencies": [
-    {
-      "name": "Archer",
-      "version": "1.1.0"
+  "update": {
+    "gamebanana": {
+      "id": 713348
     }
-  ]
+  }
 }
